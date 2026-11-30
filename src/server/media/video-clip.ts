@@ -10,6 +10,9 @@ import { resolveMediaPath } from "@/server/media/storage";
 const pending = new Map<string, Promise<string | null>>();
 // 每个 Web 进程最多同时准备两个片段，避免下游批量下载时挤占全部转码资源。
 const lanes = [Promise.resolve(), Promise.resolve()];
+// 排期按数据库记录的分镜时长计算补齐量，实际编码文件常短 1–2 帧（如记录 10.4s、实测 10.367s），
+// 校验上限放宽这一点，避免整段素材因几十毫秒误差返回 400。
+const LOOP_DURATION_TOLERANCE_MS = 200;
 
 /** 按原对象版本和目标时长缓存；复用 staging 清理，缓存过期后可重新生成。 */
 export async function prepareVideoClip(
@@ -77,7 +80,7 @@ export async function prepareVideoClip(
         }
         const totalMs = Math.round(probes.reduce((sum, probe) => sum + probe.duration * 1000, 0));
         if (totalMs < minVideoDurationMs) throw new AppError("invalid_request", `短视频组合实际时长不足 ${minVideoDurationMs / 1000} 秒。`, 400);
-        if (loopMs > 0 && durationMs > totalMs + loopMs + 1) {
+        if (loopMs > 0 && durationMs > totalMs + loopMs + 1 + LOOP_DURATION_TOLERANCE_MS) {
           throw new AppError("invalid_request", "循环输出时长超过原视频及允许补齐的范围。", 400);
         }
         outputDurationMs = loopMs > 0 ? totalMs : Math.min(durationMs, totalMs);
@@ -115,7 +118,7 @@ export async function prepareVideoClip(
         if (!Number.isFinite(sourceDuration) || sourceDuration <= 0 || !Number.isFinite(fps) || fps <= 0) {
           throw failure;
         }
-        if (loopMs > 0 && durationMs > Math.ceil(sourceDuration * 1000) + loopMs) {
+        if (loopMs > 0 && durationMs > Math.ceil(sourceDuration * 1000) + loopMs + LOOP_DURATION_TOLERANCE_MS) {
           throw new AppError("invalid_request", "循环输出时长超过原视频及允许补齐的范围。", 400);
         }
         // 只有显式的小空档补齐才重播，普通裁剪仍返回未补时的原文件。

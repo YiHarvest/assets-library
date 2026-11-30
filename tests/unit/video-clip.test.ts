@@ -92,7 +92,9 @@ describe("matched video clipping through the media response", () => {
     const ranged = await mediaResponse(assetId, new Request(loopUrl, { headers: { range: "bytes=10-99" } }));
     expect(ranged.status).toBe(206);
     expect(Buffer.from(await ranged.arrayBuffer())).toEqual(bytes.subarray(10, 100));
-    await expect(mediaResponse(assetId, new Request(loopUrl.replace("loop_ms=500", "loop_ms=499"))))
+    // 记录时长与实测时长的小误差（≤200ms）可以被补齐，超出才拒绝。
+    expect((await mediaResponse(assetId, new Request(loopUrl.replace("loop_ms=500", "loop_ms=330")))).status).toBe(200);
+    await expect(mediaResponse(assetId, new Request(loopUrl.replace("loop_ms=500", "loop_ms=299"))))
       .rejects.toMatchObject({ status: 400 });
     expect(await fs.readFile(path.join(root, "original.mp4"))).toEqual(source);
   });
